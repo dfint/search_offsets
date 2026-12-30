@@ -1,2 +1,3 @@
 patterns: fn_byte_patterns.ffsess
+elf_patterns: fn_byte_patterns_elf.ffsess
 autogenerate_version_name: true

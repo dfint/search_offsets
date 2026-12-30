@@ -43,7 +43,7 @@ def search_offsets(path: str | Path, patterns: list[Pattern]) -> Mapping[str, li
 
 
 def process_offsets(
-    pe: lief.PE.Binary,
+    binary: lief.PE.Binary | lief.ELF.Binary,
     pattern_names: Iterable[Pattern],
     found: Mapping[str, list[int]],
 ) -> Iterable[tuple[str, int | None]]:
@@ -59,8 +59,12 @@ def process_offsets(
         for i, offset in enumerate(found[pattern_name]):
             suffix = "" if i == 0 else f"_{i}"
             name = pattern_name + suffix
-            rva = pe.offset_to_rva(offset)
-            yield name, rva
+            addr = (
+                binary.offset_to_rva(offset)
+                if isinstance(binary, lief.PE.Binary)
+                else binary.offset_to_virtual_address(offset)
+            )
+            yield name, addr if isinstance(addr, int) else None
 
 
 def print_offsets(offsets: Mapping[str, int | None]) -> None:
@@ -107,6 +111,7 @@ def validate_offsets(found: Mapping[str, list[int]]) -> None:
 @dataclass
 class _Config:
     patterns: Path
+    elf_patterns: Path = Path("fn_byte_patterns_elf.ffsess")
     path: Path | None = None
     paths: list[Path] = field(default_factory=list)
     version_name: str | None = None
@@ -179,19 +184,20 @@ def process_game_directory(config: DictConfig, path: Path) -> None:  # noqa: PLR
             print(f"Generated version name: {version_name}")
 
     if isinstance(parsed_binary, lief.ELF.Binary):
-        processed = {}
+        patterns_path = config.elf_patterns
         template_name = "linux_offsets.toml.jinja"
     else:
-        patterns = load_patterns(config.patterns)
-        found = search_offsets(file_path, patterns)
-        validate_offsets(found)
-        processed = dict(process_offsets(parsed_binary, patterns, found))
-        print_offsets(processed)
-        if any(not row for row in processed.values()):
-            print("Not all offsets are found")
-            return
-
+        patterns_path = config.patterns
         template_name = "windows_offsets.toml.jinja"
+
+    patterns = load_patterns(patterns_path)
+    found = search_offsets(file_path, patterns)
+    validate_offsets(found)
+    processed = dict(process_offsets(parsed_binary, patterns, found))
+    print_offsets(processed)
+    if any(not row for row in processed.values()):
+        print("Not all offsets are found")
+        return
 
     if version_name:
         jinja_env = init_jinja_env()
